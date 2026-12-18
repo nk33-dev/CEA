@@ -1,6 +1,6 @@
 import { uiText, useUi } from '../lib/uiI18n.ts';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { PreviewBounds, PreviewDevice, PreviewFraming, PreviewLayout } from '../../shared/preview.ts';
+import type { PreviewBounds, PreviewDevice, PreviewFraming, PreviewLayout, PreviewViewport } from '../../shared/preview.ts';
 import { DEFAULT_DEVICE_VIEW, DeviceControl, DevicePreview, type DeviceView } from './DevicePreview.tsx';
 import { ZoomControl } from './ZoomControl.tsx';
 import { PreviewBackgroundToggle } from './AppearanceToggle.tsx';
@@ -61,11 +61,15 @@ export function DeviceZoom({ children }: { children?: ReactNode }) {
     {children}</div>;
 }
 
-export function DeviceCanvas({ active = true, children }: { active?: boolean; children: (device: PreviewDevice, onBounds: (bounds: PreviewBounds | null, layout?: PreviewLayout) => void, framing: PreviewFraming) => ReactNode }) {
+export function DeviceCanvas({ active = true, viewport, children }: {
+  active?: boolean;
+  viewport?: PreviewViewport | null;
+  children: (device: PreviewDevice, onBounds: (bounds: PreviewBounds | null, layout?: PreviewLayout) => void, framing: PreviewFraming) => ReactNode;
+}) {
   useUi();
   const { view, setView, setFitScale, fullscreen } = useWorkspace();
   const [measurement, setMeasurement] = useState<{ bounds: PreviewBounds | null; layout?: PreviewLayout }>();
   const receiveBounds = useCallback((bounds: PreviewBounds | null, layout?: PreviewLayout) => setMeasurement({ bounds, layout }), []);
-  return <DevicePreview view={view} bounds={measurement?.bounds} boundsLayout={measurement?.layout} fullscreen={fullscreen} active={active} onFitScale={setFitScale}
+  return <DevicePreview view={view} viewport={viewport} bounds={measurement?.bounds} boundsLayout={measurement?.layout} fullscreen={fullscreen} active={active} onFitScale={setFitScale}
     onZoomChange={zoom => setView(previous => ({ ...previous, zoom }))}>{children(view.device, receiveBounds, view.framing ?? 'device')}</DevicePreview>;
 }

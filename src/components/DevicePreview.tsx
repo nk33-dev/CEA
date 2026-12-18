@@ -170,8 +170,9 @@ function screenTurn(angle: number) {
  * 只有换设备、改尺寸，以及开启「画面自动转正」后转过 45° 时，页面才按新的宽高重新排版，这和真机一致。
  * 全屏按实际窗口排版，设备外壳不参与全屏尺寸。
  */
-export function DevicePreview({ view, fullscreen = false, active = true, bounds, boundsLayout, onFitScale, onZoomChange, children }: {
+export function DevicePreview({ view, viewport, fullscreen = false, active = true, bounds, boundsLayout, onFitScale, onZoomChange, children }: {
   view: DeviceView;
+  viewport?: PreviewViewport | null;
   active?: boolean;
   fullscreen?: boolean;
   bounds?: PreviewBounds | null;
@@ -189,12 +190,13 @@ export function DevicePreview({ view, fullscreen = false, active = true, bounds,
     onWheel={(ref, event) => { if (event.ctrlKey || event.metaKey) onZoomChange?.(ref.state.scale); }}
     onPinch={ref => onZoomChange?.(ref.state.scale)}
     pinch={{ disabled: false }} panning={{ disabled: false, velocityDisabled: true, allowRightClickPan: false }}>
-    <DevicePreviewCanvas view={view} fullscreen={fullscreen} active={active} bounds={bounds} boundsLayout={boundsLayout} onFitScale={onFitScale}>{children}</DevicePreviewCanvas>
+    <DevicePreviewCanvas view={view} viewport={viewport} fullscreen={fullscreen} active={active} bounds={bounds} boundsLayout={boundsLayout} onFitScale={onFitScale}>{children}</DevicePreviewCanvas>
   </TransformWrapper>;
 }
 
-function DevicePreviewCanvas({ view, fullscreen = false, active, bounds: reportedBounds, boundsLayout, onFitScale, children }: {
+function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bounds: reportedBounds, boundsLayout, onFitScale, children }: {
   view: DeviceView;
+  viewport?: PreviewViewport | null;
   active: boolean;
   fullscreen?: boolean;
   bounds?: PreviewBounds | null;
@@ -229,8 +231,9 @@ function DevicePreviewCanvas({ view, fullscreen = false, active, bounds: reporte
     return () => observer.disconnect();
   }, []);
 
-  const physical = fullscreen && box ? { width: Math.round(box.width), height: Math.round(box.height) } : deviceViewport;
   const inspect = !fullscreen && view.framing === 'content';
+  const physical = fullscreen && box ? { width: Math.round(box.width), height: Math.round(box.height) }
+    : inspect && viewport ? viewport : deviceViewport;
   const bounds = !boundsLayout || boundsLayout.width === physical.width && boundsLayout.height === physical.height &&
     boundsLayout.framing === (view.framing ?? 'device') ? reportedBounds : undefined;
   const bezel = fullscreen || inspect ? { side: 0, top: 0 } : BEZEL[view.device];

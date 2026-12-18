@@ -6,6 +6,8 @@ for (const id of ['leetcode-heatmap', 'weather-forecast-detail']) {
     await page.goto(`/a/${id}`);
     await expect(page.locator('.stage-host')).toHaveAttribute('aria-busy', 'false');
     const frame = page.frameLocator('iframe');
+    const componentWidth = await frame.locator('html').evaluate(() => innerWidth);
+    expect(componentWidth).toBe(id === 'leetcode-heatmap' ? 900 : 840);
     await page.locator('iframe').evaluate(element => element.setAttribute('data-session', 'preserved'));
     for (const device of ['电脑', '手机', '电脑', '组件', '电脑']) {
       await frame.locator('html').evaluate(() => {
@@ -38,7 +40,7 @@ for (const id of ['leetcode-heatmap', 'weather-forecast-detail']) {
       const visible = samples.filter(sample => sample.opacity > 0.1);
       expect(new Set(visible.map(sample => `${sample.width.toFixed(2)}x${sample.height.toFixed(2)}`)).size).toBe(1);
       const content = await frame.locator('html').evaluate(() => (window as unknown as { switchSamples: { width: number; client: number; content: number; device: string }[] }).switchSamples);
-      const width = device === '手机' ? 390 : 1440;
+      const width = device === '组件' ? componentWidth : device === '手机' ? 390 : 1440;
       const next = content.filter(sample => sample.width === width);
       expect(next.length).toBeGreaterThan(0);
       expect(new Set(next.map(sample => sample.content.toFixed(2))).size).toBe(1);

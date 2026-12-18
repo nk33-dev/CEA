@@ -211,7 +211,7 @@ function DetailView({ initialAsset }: { initialAsset: AssetDetail }) {
             <DeviceZoom><FullscreenButton active={fullscreen.active} onToggle={fullscreen.toggle} /></DeviceZoom>
           </div>
           <div className={`preview-well${background === 'dark' ? ' theme-dark' : ''}`}>
-            <DeviceCanvas>{(device, onBounds, framing) =>
+            <DeviceCanvas viewport={asset.previewViewport}>{(device, onBounds, framing) =>
               <PreviewStages key={`${initialAsset.id}:${initialAsset.updatedAt}`} assetId={asset.id} framework={fw} version={initialAsset.updatedAt} title={title} componentTheme={previewTheme} theme={background === 'dark' ? 'dark' : 'light'} reloadKey={reloadKey} active={playing} onResume={resumePreview} device={device} framing={framing} onBounds={onBounds} />
             }</DeviceCanvas>
           </div>

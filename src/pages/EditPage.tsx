@@ -587,7 +587,7 @@ export function EditPage() {
               <div className={`preview-well preview-well-edit${background === 'dark' ? ' theme-dark' : ''}`}>
                 <PreviewLoading busy={draftPreview.pending} />
                 {previewUrl
-                  ? <DeviceCanvas active={editorTab === 'code'}>{(device, onBounds, framing) => <Stage src={previewUrl} title={draft.title || uiText("草稿")} componentTheme={effectiveTheme} theme={background === 'dark' ? 'dark' : 'light'} active={editorTab === 'code'} device={device} framing={framing} onBounds={onBounds} />}</DeviceCanvas>
+                  ? <DeviceCanvas viewport={draft.previewViewport} active={editorTab === 'code'}>{(device, onBounds, framing) => <Stage src={previewUrl} title={draft.title || uiText("草稿")} componentTheme={effectiveTheme} theme={background === 'dark' ? 'dark' : 'light'} active={editorTab === 'code'} device={device} framing={framing} onBounds={onBounds} />}</DeviceCanvas>
                   : variant.files.some(f => f.content.trim())
                     ? <div className="stage-host" aria-busy="true"><PreviewLoading /></div>
                     : <p className="preview-empty">{uiText("填入代码后在这里预览")}</p>}
