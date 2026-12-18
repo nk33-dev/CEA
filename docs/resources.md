@@ -28,7 +28,7 @@ React、Vue 和 HTML 模块复用 Rolldown。资源 import 编译为相对地址
 
 封面只用于等待和回退。实时示例需要的图片、模型也要放进对应框架的资源目录，在示例里导入并传给组件。例如 `import photo from './resources/photo.webp'` 后使用 `<img src={photo} />`，写成 `src="photo"` 会请求名为 `photo` 的文件。
 
-播放页会等待已参与布局、正在加载的非懒加载图片完成解码尝试。异步绘制的画布或模型可在示例外层初始声明 `data-preview-pending`，首帧画好后调用 `element.removeAttribute('data-preview-pending')`。所有标记移除后才开始预热和封面交接。标记不能放在 Shadow DOM 内；加载失败时应报告错误，避免一直等到超时。
+播放页会等参与布局的非懒加载图片完成解码尝试，也会等组件挂载时新请求的字体就绪，再测量首帧。异步绘制的画布或模型可在示例外层初始声明 `data-preview-pending`，首帧画好后调用 `element.removeAttribute('data-preview-pending')`。所有标记移除后才开始预热和封面交接。标记不能放在 Shadow DOM 内；加载失败时应报告错误，避免一直等到超时。
 
 保存、草稿和导入导出都保留两个入口。文件夹格式在 `asset.json` 中使用 `previewEntry: { "react": "Preview.tsx" }`；v6 及以后的备份保存这一声明。源码区仍能查看完整文件，复刻提示词说明示例部分的集成边界。
 
