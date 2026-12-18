@@ -3,6 +3,37 @@ import { bundlePlayPage, htmlPlayPage } from '../../server/play.ts';
 import { mockLibrary, PNG } from './fixtures/mockLibrary.ts';
 import { clickScaledFrame } from './fixtures/framePointer.ts';
 
+test('a late image sets the initial content size before the detail canvas is fitted', async ({ page }) => {
+  await mockLibrary(page);
+  const playback = htmlPlayPage('Artwork', [
+    { path: 'markup.html', content: '<section data-preview-bounds style="width:320px;height:450px"><img width="320" src="./art.png"></section>' },
+    { path: 'script.js', content: `const image = document.querySelector('img');
+      image.decode().then(() => requestAnimationFrame(() => {
+        image.parentElement.style.height = '180px';
+      }));` },
+  ]);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/play\/demo-a\/html\/\?/, route => route.fulfill({ contentType: 'text/html', body: playback }));
+  await page.route('**/play/**/art.png', async route => {
+    await gate;
+    await route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG });
+  });
+  try {
+    await page.goto('/a/demo-a', { waitUntil: 'domcontentloaded' });
+    await expect(page.frameLocator('iframe').locator('img')).toBeAttached();
+  } finally {
+    release();
+  }
+  const stage = page.locator('.device-stage');
+  await expect(stage).toHaveCSS('height', '180px');
+  await expect.poll(() => stage.evaluate(element => {
+    const area = element.closest('.device-preview')!.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    return Math.abs(rect.top + rect.height / 2 - area.top - area.height / 2);
+  })).toBeLessThan(1);
+});
+
 for (const bundled of [false, true]) {
   test(`${bundled ? 'bundled' : 'html'} sandbox images support canvas interaction without changing component source`, async ({ page }) => {
     const { assets } = await mockLibrary(page);

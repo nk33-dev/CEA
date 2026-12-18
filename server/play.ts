@@ -150,14 +150,15 @@ font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","M
         observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-preview-pending']});
         return;
       }
-      var images=Array.from(document.images || []).filter(function(image){
-        return image.loading!=='lazy' && !image.complete && image.getClientRects().length;
+      var pending=Array.from(document.images || []).filter(function(image){
+        return image.loading!=='lazy' && (image.currentSrc || image.src) && image.getClientRects().length;
+      }).map(function(image){return image.decode();});
+      if(document.fonts && document.fonts.status==='loading')pending.push(document.fonts.ready);
+      if(!pending.length){finishPreview();return;}
+      Promise.allSettled(pending).then(function(){
+        // 图片解码后，组件可能还要按原图比例更新布局。
+        nativeFrame(function(){nativeFrame(finishPreview);});
       });
-      if(images.length){
-        Promise.allSettled(images.map(function(image){return image.decode();})).then(function(){
-          nativeFrame(finishPreview);
-        });
-      }else finishPreview();
     }
     function finishPreview(){
       if(document.querySelector('[data-cea-build-error]'))reportPreviewFault('compile');
