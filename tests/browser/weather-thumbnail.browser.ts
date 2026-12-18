@@ -7,9 +7,9 @@ for (const scenario of [
   test.describe(`thumbnail ${scenario.width}px DPR ${scenario.dpr}`, () => {
     test.use({ viewport: { width: scenario.width, height: scenario.height }, deviceScaleFactor: scenario.dpr });
     test('opening a weather menu preserves the card and first visible menu frame', async ({ page }, info) => {
-      await page.goto('/');
+      await page.goto('/?q=weather-week-switcher');
       const card = page.locator('[data-asset-id="weather-week-switcher"]');
-      await expect(card.locator('.stage-host')).toHaveAttribute('aria-busy', 'false');
+      await expect(card.locator('.fit-stage')).toHaveAttribute('data-display', 'true');
       const frame = card.frameLocator('iframe');
       const menu = frame.locator('.wx-weather-menu');
       await menu.evaluate(el => {

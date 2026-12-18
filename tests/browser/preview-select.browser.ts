@@ -15,10 +15,10 @@ test('native popover scrollbar supports dragging', async ({ page }) => {
 });
 
 test('the actual heatmap picker stays inside its card after a pointer click', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?q=leetcode-heatmap');
   const card = page.locator('[data-asset-id="leetcode-heatmap"]');
   await card.scrollIntoViewIfNeeded();
-  await expect(card.locator('.stage-host')).toHaveAttribute('aria-busy', 'false');
+  await expect(card.locator('.fit-stage')).toHaveAttribute('data-display', 'true');
   const frame = card.frameLocator('iframe');
   const select = frame.getByRole('combobox', { name: 'Range', exact: true });
   await expect(select).toHaveCSS('appearance', 'base-select');
@@ -168,10 +168,10 @@ test('the heatmap source keeps a single styled range control outside the CEA pre
 });
 
 test('weather popover controls remain inside the visible card preview', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?q=weather-day-switcher');
   const card = page.locator('[data-asset-id="weather-day-switcher"]');
   await card.scrollIntoViewIfNeeded();
-  await expect(card.locator('.stage-host')).toHaveAttribute('aria-busy', 'false');
+  await expect(card.locator('.fit-stage')).toHaveAttribute('data-display', 'true');
   const frame = card.frameLocator('iframe');
   await frame.getByRole('button', { name: '选择预览天气', exact: true }).click();
   const popup = frame.locator('[popover]:popover-open');
