@@ -302,7 +302,7 @@ export function FitStage({ viewport, zoom = 1, ...props }: StageProps) {
   const [warm, setWarm] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const displayed = ready && (warm || props.active);
+  const displayed = ready && !failed && (warm || props.active);
   useEffect(() => {
     if (inView && props.loadingIndicator !== false && !ready && !failed) return activity?.begin();
   }, [activity, inView, ready, failed, props.loadingIndicator]);

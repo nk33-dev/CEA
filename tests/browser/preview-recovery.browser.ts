@@ -17,7 +17,8 @@ test('leaving an interacted card pauses it while another card runs', async ({ pa
 });
 
 test('a post-ready runtime failure exposes retry and recovers in place', async ({ page }) => {
-  await mockLibrary(page);
+  const { assets } = await mockLibrary(page);
+  assets.get('demo-a')!.cover = 'assets/demo-a/cover.png';
   const playback = htmlPlayPage('Failure', [
     { path: 'markup.html', content: '<button id="crash">Crash</button>' },
     { path: 'script.js', content: 'crash.onclick=()=>{throw new Error("Synthetic runtime failure")};' },
@@ -30,9 +31,34 @@ test('a post-ready runtime failure exposes retry and recovers in place', async (
   await expect(card.locator('.fit-stage')).toHaveAttribute('data-display', 'true');
   await card.frameLocator('iframe').getByRole('button', { name: 'Crash', exact: true }).click();
   await expect(card.locator('.preview-failure')).toBeVisible();
+  await expect(card.locator('.card-cover')).toBeVisible();
+  await expect(card.locator('.fit-stage')).not.toHaveAttribute('data-display', 'true');
   await card.getByRole('button', { name: '重试预览', exact: true }).click();
   await expect(card.locator('.preview-failure')).toHaveCount(0);
   await expect(card.locator('.fit-stage')).toHaveAttribute('data-ready', 'true');
+});
+
+test('a late canvas holds its cover until the first painted frame, even on hover', async ({ page }) => {
+  const { assets } = await mockLibrary(page);
+  assets.delete('demo-b');
+  assets.delete('demo-c');
+  assets.get('demo-a')!.cover = 'assets/demo-a/cover.png';
+  const playback = htmlPlayPage('Late artwork', [
+    { path: 'markup.html', content: '<canvas data-preview-pending width="320" height="180"></canvas>' },
+  ]);
+  await page.route('**/play/**', route => route.fulfill({ contentType: 'text/html', body: playback }));
+  await page.goto('/');
+  const card = page.locator('.card');
+  await card.locator('.card-stage').hover();
+  const canvas = card.frameLocator('iframe').locator('canvas');
+  await canvas.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(card.locator('.card-cover')).toBeVisible();
+  await canvas.evaluate(element => {
+    (element as HTMLCanvasElement).getContext('2d')!.fillRect(0, 0, 320, 180);
+    element.removeAttribute('data-preview-pending');
+  });
+  await expect(card.locator('.fit-stage')).toHaveAttribute('data-display', 'true');
+  await expect(card.locator('.card-cover')).toBeHidden();
 });
 
 test('WebGL contexts are bounded across many cards without changing ordinary preview retention', async ({ page }) => {

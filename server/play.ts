@@ -137,29 +137,50 @@ font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","M
   document.addEventListener('DOMContentLoaded', function() {
     var fonts = document.fonts ? document.fonts.ready : Promise.resolve();
     fonts.then(function() {
-      nativeFrame(function() { nativeFrame(function() {
-        if(document.querySelector('[data-cea-build-error]'))reportPreviewFault('compile');
-        if(previewFault)return;
-        previewReady = true;
-        // 以暂停状态加载的预览（列表缩略图）如果立刻暂停，入场动画会停在第一帧，内容是空的；先播一会儿再停。
-        // 播放期间收到的指令记下来，播完再生效
-        if (!requestedActive) {
-          warming = true;
-          setActive(!document.hidden&&!previewSuspended, requestedInteractive);
-          syncWarmTimer();
-        } else {
-          setActive(requestedActive&&!document.hidden&&!previewSuspended, requestedInteractive);
-          parent.postMessage({type:'cea:warmed'},'*');
-        }
-        reportBounds();
-        parent.postMessage({ type: 'cea:ready', bounds: contentBounds(), layout: currentLayout() }, '*');
-        if (window.ResizeObserver) {
-          boundsObserver=new ResizeObserver(function() { nativeFrame(reportBounds); });
-          observeBounds([]);
-          reportBounds();
-        }
-      }); });
+      nativeFrame(function() { nativeFrame(preparePreview); });
     });
+    function preparePreview(){
+      if(previewFault)return;
+      if(document.querySelector('[data-preview-pending]')){
+        var observer=new MutationObserver(function(){
+          if(document.querySelector('[data-preview-pending]'))return;
+          observer.disconnect();
+          nativeFrame(preparePreview);
+        });
+        observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-preview-pending']});
+        return;
+      }
+      var images=Array.from(document.images || []).filter(function(image){
+        return image.loading!=='lazy' && !image.complete && image.getClientRects().length;
+      });
+      if(images.length){
+        Promise.allSettled(images.map(function(image){return image.decode();})).then(function(){
+          nativeFrame(finishPreview);
+        });
+      }else finishPreview();
+    }
+    function finishPreview(){
+      if(document.querySelector('[data-cea-build-error]'))reportPreviewFault('compile');
+      if(previewFault)return;
+      previewReady = true;
+      // 以暂停状态加载的预览（列表缩略图）如果立刻暂停，入场动画会停在第一帧，内容是空的；先播一会儿再停。
+      // 播放期间收到的指令记下来，播完再生效
+      if (!requestedActive) {
+        warming = true;
+        setActive(!document.hidden&&!previewSuspended, requestedInteractive);
+        syncWarmTimer();
+      } else {
+        setActive(requestedActive&&!document.hidden&&!previewSuspended, requestedInteractive);
+        parent.postMessage({type:'cea:warmed'},'*');
+      }
+      reportBounds();
+      parent.postMessage({ type: 'cea:ready', bounds: contentBounds(), layout: currentLayout() }, '*');
+      if (window.ResizeObserver) {
+        boundsObserver=new ResizeObserver(function() { nativeFrame(reportBounds); });
+        observeBounds([]);
+        reportBounds();
+      }
+    }
   }, { once: true });
   // 列表缩略图按内容实际占的区域缩放，舞台留白不算在内。
   // 没有背景和边框的包裹层继续往里找，组件外面套一层全宽 div 也能找到卡片本身。
