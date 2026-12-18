@@ -52,8 +52,9 @@ test(`live theme playback keeps page, text and preview pixels coordinated on ${r
     await cdp.send('Page.startScreencast', { format: 'png', maxWidth: 1800, maxHeight: 1125, everyNthFrame: 1 });
     await page.getByRole('radio', { name: mode, exact: true }).check();
     await settled(page);
-    const final = await page.screenshot();
     await cdp.send('Page.stopScreencast');
+    // 单独截取终帧，避免截图时的临时缩放混入录制序列。
+    const final = await page.screenshot();
     const pixels = await page.evaluate(async ({ images, regions, stage }) => {
       const decoded = await Promise.all(images.map(async encoded => {
         const image = new Image();

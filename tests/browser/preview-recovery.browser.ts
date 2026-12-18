@@ -48,7 +48,7 @@ test('a late canvas holds its cover until the first painted frame, even on hover
   ]);
   await page.route('**/play/**', route => route.fulfill({ contentType: 'text/html', body: playback }));
   await page.goto('/');
-  const card = page.locator('.card');
+  const card = page.locator('[data-asset-id="demo-a"]');
   await card.locator('.card-stage').hover();
   const canvas = card.frameLocator('iframe').locator('canvas');
   await canvas.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
