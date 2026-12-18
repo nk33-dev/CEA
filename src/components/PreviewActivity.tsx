@@ -1,4 +1,5 @@
 import { uiText, useUi } from '../lib/uiI18n.ts';
+import { PREFERENCE_EVENT } from '../lib/prefs.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 export const MAX_RETAINED_PREVIEWS = 24;
@@ -63,6 +64,10 @@ export function createActivity() {
     visible: () => visible,
     canInteract,
     suspended: (id: string) => !canInteract() || active.size > 0 && !active.has(id),
+    deferWarm() {
+      stopWarm();
+      scheduleWarm();
+    },
     setNavigating(value: boolean) {
       if (navigating === value) return;
       navigating = value;
@@ -163,10 +168,12 @@ export function PreviewActivity({ children, navigating = false }: { children: Re
     sync();
     document.addEventListener('visibilitychange', sync);
     const scroll = () => activity.scroll();
+    window.addEventListener(PREFERENCE_EVENT, activity.deferWarm);
     window.addEventListener('scroll', scroll, { passive: true });
     window.addEventListener('wheel', scroll, { passive: true });
     return () => {
       document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener(PREFERENCE_EVENT, activity.deferWarm);
       window.removeEventListener('scroll', scroll);
       window.removeEventListener('wheel', scroll);
       activity.dispose();
