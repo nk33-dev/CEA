@@ -2,7 +2,7 @@ import { uiText, useUi } from '../lib/uiI18n.ts';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { playPath } from '../../shared/paths.ts';
-import { CARD_VIEWPORT, fitPreview, previewKind, previewScale, thumbnailTransform, type PreviewBounds, type PreviewDevice, type PreviewFraming, type PreviewLayout, type PreviewViewport } from '../../shared/preview.ts';
+import { CARD_VIEWPORT, fitPreview, hasPreviewInset, previewKind, previewScale, thumbnailTransform, type PreviewBounds, type PreviewDevice, type PreviewFraming, type PreviewLayout, type PreviewViewport } from '../../shared/preview.ts';
 import { usePreviewActivity } from './PreviewActivity.tsx';
 import RotateCcw from 'lucide-react/icons/rotate-ccw';
 
@@ -41,7 +41,7 @@ interface StageProps {
   device?: PreviewDevice;
   framing?: PreviewFraming;
   /** 内容实际占的区域，列表缩略图用来裁掉舞台留白 */
-  onBounds?: (bounds: PreviewBounds | null, layout?: PreviewLayout) => void;
+  onBounds?: (bounds: PreviewBounds | null, layout?: PreviewLayout, source?: string) => void;
   visibleArea?: PreviewBounds | null;
   thumbnail?: boolean;
 }
@@ -133,7 +133,7 @@ function StageFrame({ src, title, theme, componentTheme, device, framing, active
         if (readyReported.current) return;
         errorReported.current = false;
         readyReported.current = true;
-        if ('bounds' in event.data) callbacks.current.onBounds?.(event.data.bounds ?? null, event.data.layout);
+        callbacks.current.onBounds?.(event.data.bounds ?? null, event.data.layout, src);
         setLoaded(true);
         callbacks.current.onReady?.();
       }
@@ -142,7 +142,9 @@ function StageFrame({ src, title, theme, componentTheme, device, framing, active
         if (event.data.value) window.dispatchEvent(new Event('cea:preview-hover'));
         callbacks.current.onHoverChange?.(event.data.value);
       }
-      if (event.data?.type === 'cea:bounds') callbacks.current.onBounds?.(event.data.value ?? null, event.data.layout);
+      if (event.data?.type === 'cea:bounds' && readyReported.current) {
+        callbacks.current.onBounds?.(event.data.value ?? null, event.data.layout, src);
+      }
     };
     window.addEventListener('message', receive);
     return () => {
@@ -190,7 +192,7 @@ function StageFrame({ src, title, theme, componentTheme, device, framing, active
           // 404 等普通响应没有播放脚本，仍显示服务端返回的错误内容。
           if (!hasRuntime.current) {
             readyReported.current = true;
-            callbacks.current.onBounds?.(null);
+            callbacks.current.onBounds?.(null, undefined, src);
             setLoaded(true);
             callbacks.current.onReady?.();
             callbacks.current.onWarm?.();
@@ -212,11 +214,11 @@ export const PreviewStages = memo(function PreviewStages({ framework, reloadKey 
   const [ready, setReady] = useState<Record<string, boolean>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [lastShown, setLastShown] = useState(framework);
-  const bounds = useRef<Record<string, { value: PreviewBounds | null; layout?: PreviewLayout }>>({});
-  useEffect(() => {
-    if (framework in bounds.current) onBounds?.(bounds.current[framework].value, bounds.current[framework].layout);
-  }, [framework, onBounds]);
+  const bounds = useRef<Record<string, [PreviewBounds | null, PreviewLayout?, string?]>>({});
   const displayed = ready[framework] ? framework : lastShown;
+  useLayoutEffect(() => {
+    if (displayed in bounds.current) onBounds?.(...bounds.current[displayed]);
+  }, [displayed, onBounds]);
   useEffect(() => {
     if (ready[framework]) setLastShown(framework);
   }, [framework, ready]);
@@ -236,7 +238,10 @@ export const PreviewStages = memo(function PreviewStages({ framework, reloadKey 
           aria-hidden={f !== displayed || undefined} inert={f !== displayed}>
           <ZoomStage zoom={zoom} viewport={viewport}>
             <Stage {...props} loadingIndicator={false} errorIndicator={false} framework={f} active={active && f === framework} onResume={f === framework ? onResume : undefined} reloadKey={generations[f] ?? 0}
-              onBounds={(value, layout) => { bounds.current[f] = { value, layout }; if (f === framework) onBounds?.(value, layout); }}
+              onBounds={(...measurement) => {
+                bounds.current[f] = measurement;
+                if (f === displayed) onBounds?.(...measurement);
+              }}
               onError={() => { setFailed(prev => ({ ...prev, [f]: true })); setReady(prev => ({ ...prev, [f]: false })); }}
               onReady={() => { setFailed(prev => prev[f] ? { ...prev, [f]: false } : prev); setReady(prev => prev[f] ? prev : { ...prev, [f]: true }); }} />
           </ZoomStage>
@@ -324,7 +329,7 @@ export function FitStage({ viewport, zoom = 1, ...props }: StageProps) {
     <div ref={ref} className="fit-stage" data-ready={ready || undefined} data-display={displayed || undefined}>
       {t && (
         <div className="fit-stage-inner" data-measured={bounds ? '' : undefined}
-          data-inset={kind === 'component' && bounds && bounds.x > 1 && bounds.y > 1 && bounds.x + bounds.width < view.width - 1 && bounds.y + bounds.height < view.height - 1 || undefined}
+          data-inset={kind === 'component' && hasPreviewInset(bounds, view) || undefined}
           aria-hidden={!displayed || undefined} inert={!displayed}
           style={{ opacity: displayed ? 1 : 0, width: view.width, height: view.height, transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})` }}>
           <Stage key={attempt} {...props} thumbnail visibleArea={visibleArea} loadingIndicator={false} errorIndicator={false} onBounds={receiveBounds}

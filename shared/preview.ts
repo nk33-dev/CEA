@@ -45,6 +45,11 @@ export function isWideViewport(viewport: PreviewViewport | null | undefined): bo
 export interface PreviewBounds { x: number; y: number; width: number; height: number }
 export interface PreviewLayout extends PreviewViewport { framing: PreviewFraming }
 
+export function hasPreviewInset(bounds: PreviewBounds | null | undefined, viewport: PreviewViewport) {
+  return !!bounds && bounds.x > 1 && bounds.y > 1 &&
+    bounds.x + bounds.width < viewport.width - 1 && bounds.y + bounds.height < viewport.height - 1;
+}
+
 /**
  * 缩略图的位置和比例。按内容边界而不是整个视口缩放，舞台留白不会挤占卡片；
  * 组件最多显示到原始大小，整页按宽度铺满并顶部对齐。

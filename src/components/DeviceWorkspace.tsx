@@ -64,12 +64,12 @@ export function DeviceZoom({ children }: { children?: ReactNode }) {
 export function DeviceCanvas({ active = true, viewport, children }: {
   active?: boolean;
   viewport?: PreviewViewport | null;
-  children: (device: PreviewDevice, onBounds: (bounds: PreviewBounds | null, layout?: PreviewLayout) => void, framing: PreviewFraming) => ReactNode;
+  children: (device: PreviewDevice, onBounds: (bounds: PreviewBounds | null, layout?: PreviewLayout, source?: string) => void, framing: PreviewFraming) => ReactNode;
 }) {
   useUi();
   const { view, setView, setFitScale, fullscreen } = useWorkspace();
-  const [measurement, setMeasurement] = useState<{ bounds: PreviewBounds | null; layout?: PreviewLayout }>();
-  const receiveBounds = useCallback((bounds: PreviewBounds | null, layout?: PreviewLayout) => setMeasurement({ bounds, layout }), []);
-  return <DevicePreview view={view} viewport={viewport} bounds={measurement?.bounds} boundsLayout={measurement?.layout} fullscreen={fullscreen} active={active} onFitScale={setFitScale}
+  const [measurement, setMeasurement] = useState<{ bounds: PreviewBounds | null; layout?: PreviewLayout; source?: string }>();
+  const receiveBounds = useCallback((bounds: PreviewBounds | null, layout?: PreviewLayout, source?: string) => setMeasurement({ bounds, layout, source }), []);
+  return <DevicePreview view={view} viewport={viewport} bounds={measurement?.bounds} boundsLayout={measurement?.layout} source={measurement?.source} fullscreen={fullscreen} active={active} onFitScale={setFitScale}
     onZoomChange={zoom => setView(previous => ({ ...previous, zoom }))}>{children(view.device, receiveBounds, view.framing ?? 'device')}</DevicePreview>;
 }

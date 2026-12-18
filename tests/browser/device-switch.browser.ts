@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { mockLibrary } from './fixtures/mockLibrary.ts';
+import { htmlPlayPage } from '../../server/play.ts';
 
 for (const id of ['leetcode-heatmap', 'weather-forecast-detail']) {
   test(`${id} switches device without intermediate resizing or stacked fades`, async ({ page }) => {
@@ -48,3 +50,53 @@ for (const id of ['leetcode-heatmap', 'weather-forecast-detail']) {
     }
   });
 }
+
+for (const editor of [false, true]) {
+  test(`rounded iframe dimensions keep the ${editor ? 'editor' : 'detail'} canvas visible and interactive`, async ({ page }) => {
+    const { assets } = await mockLibrary(page);
+    assets.get('demo-a')!.previewViewport = { width: 993, height: 565 };
+    await page.goto(`/a/demo-a${editor ? '/edit' : ''}`);
+    // Reproduce opposite rounding on the two axes even at integer display scales.
+    await page.addStyleTag({ content: '.device-stage iframe { width: calc(100% + 1px); height: calc(100% - 1px) }' });
+    const stage = page.locator('.device-stage');
+    await expect.poll(() => stage.frameLocator('iframe').locator('html').evaluate(() => [innerWidth, innerHeight])).toEqual([994, 564]);
+    await expect(stage).toHaveCSS('opacity', '1');
+    await expect(stage).toHaveCSS('width', '180px');
+    const button = stage.frameLocator('iframe').getByRole('button');
+    await button.click();
+    await expect(button).toHaveText('1');
+    await page.getByRole('radio', { name: '手机', exact: true }).check();
+    await expect(page.locator('.device-screen')).toHaveCSS('width', '390px');
+    await page.getByRole('radio', { name: '组件', exact: true }).check();
+    await expect(stage).toHaveCSS('opacity', '1');
+    await expect(stage).toHaveCSS('width', '180px');
+    await expect(button).toHaveText('1');
+  });
+}
+
+test('switching between differently sized implementations fits the displayed frame, including on return', async ({ page }) => {
+  await mockLibrary(page);
+  const wide = htmlPlayPage('Wide', [
+    { path: 'markup.html', content: '<section style="width:1250px;height:740px;background:#1277cc">Wide panel</section>' },
+  ]);
+  await page.route('**/play/demo-a/vue/**', route => route.fulfill({ contentType: 'text/html', body: wide }));
+  await page.goto('/a/demo-a');
+  const stage = page.locator('.device-stage');
+  const checkFit = async (width: number) => {
+    await expect(stage).toHaveCSS('width', `${width}px`);
+    await expect.poll(() => stage.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const area = element.closest('.device-preview')!.getBoundingClientRect();
+      const centered = Math.abs(rect.x + rect.width / 2 - area.x - area.width / 2) < 1 &&
+        Math.abs(rect.y + rect.height / 2 - area.y - area.height / 2) < 1;
+      return centered && rect.width <= area.width && rect.height <= area.height && getComputedStyle(element).opacity === '1';
+    })).toBe(true);
+  };
+  await checkFit(180);
+  for (const [name, width] of [['Vue', 1250], ['HTML', 180], ['Vue', 1250]] as const) {
+    await page.getByRole('combobox', { name: '实现框架' }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+    await checkFit(width);
+  }
+  await expect(page.locator('iframe')).toHaveCount(2);
+});

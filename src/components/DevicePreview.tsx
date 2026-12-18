@@ -12,7 +12,7 @@ import Smartphone from 'lucide-react/icons/smartphone';
 import SlidersHorizontal from 'lucide-react/icons/sliders-horizontal';
 import Trash2 from 'lucide-react/icons/trash-2';
 import Wifi from 'lucide-react/icons/wifi';
-import { DEVICE_VIEWPORTS, type PreviewBounds, type PreviewDevice, type PreviewLayout, type PreviewViewport } from '../../shared/preview.ts';
+import { DEVICE_VIEWPORTS, hasPreviewInset, type PreviewBounds, type PreviewDevice, type PreviewLayout, type PreviewViewport } from '../../shared/preview.ts';
 import { deviceSizeSchema } from '../../shared/configuration.ts';
 import { useDeviceSettings } from '../lib/deviceSettings.ts';
 import { SelectControl } from './SelectControl.tsx';
@@ -170,13 +170,14 @@ function screenTurn(angle: number) {
  * 只有换设备、改尺寸，以及开启「画面自动转正」后转过 45° 时，页面才按新的宽高重新排版，这和真机一致。
  * 全屏按实际窗口排版，设备外壳不参与全屏尺寸。
  */
-export function DevicePreview({ view, viewport, fullscreen = false, active = true, bounds, boundsLayout, onFitScale, onZoomChange, children }: {
+export function DevicePreview({ view, viewport, fullscreen = false, active = true, bounds, boundsLayout, source, onFitScale, onZoomChange, children }: {
   view: DeviceView;
   viewport?: PreviewViewport | null;
   active?: boolean;
   fullscreen?: boolean;
   bounds?: PreviewBounds | null;
   boundsLayout?: PreviewLayout;
+  source?: string;
   onFitScale?: (scale: number) => void;
   onZoomChange?: (zoom: number) => void;
   children: React.ReactNode;
@@ -190,17 +191,18 @@ export function DevicePreview({ view, viewport, fullscreen = false, active = tru
     onWheel={(ref, event) => { if (event.ctrlKey || event.metaKey) onZoomChange?.(ref.state.scale); }}
     onPinch={ref => onZoomChange?.(ref.state.scale)}
     pinch={{ disabled: false }} panning={{ disabled: false, velocityDisabled: true, allowRightClickPan: false }}>
-    <DevicePreviewCanvas view={view} viewport={viewport} fullscreen={fullscreen} active={active} bounds={bounds} boundsLayout={boundsLayout} onFitScale={onFitScale}>{children}</DevicePreviewCanvas>
+    <DevicePreviewCanvas view={view} viewport={viewport} fullscreen={fullscreen} active={active} bounds={bounds} boundsLayout={boundsLayout} source={source} onFitScale={onFitScale}>{children}</DevicePreviewCanvas>
   </TransformWrapper>;
 }
 
-function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bounds: reportedBounds, boundsLayout, onFitScale, children }: {
+function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bounds: reportedBounds, boundsLayout, source, onFitScale, children }: {
   view: DeviceView;
   viewport?: PreviewViewport | null;
   active: boolean;
   fullscreen?: boolean;
   bounds?: PreviewBounds | null;
   boundsLayout?: PreviewLayout;
+  source?: string;
   onFitScale?: (scale: number) => void;
   children: React.ReactNode;
 }) {
@@ -234,8 +236,14 @@ function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bound
   const inspect = !fullscreen && view.framing === 'content';
   const physical = fullscreen && box ? { width: Math.round(box.width), height: Math.round(box.height) }
     : inspect && viewport ? viewport : deviceViewport;
-  const bounds = !boundsLayout || boundsLayout.width === physical.width && boundsLayout.height === physical.height &&
-    boundsLayout.framing === (view.framing ?? 'device') ? reportedBounds : undefined;
+  // 浏览器先把 iframe 两边对齐到设备像素，再把内部视口换算成整数 CSS 像素。
+  const rounding = Math.ceil(1 / window.devicePixelRatio);
+  const currentLayout = !boundsLayout || (
+    boundsLayout.framing === (view.framing ?? 'device') &&
+    Math.abs(boundsLayout.width - physical.width) <= rounding &&
+    Math.abs(boundsLayout.height - physical.height) <= rounding
+  );
+  const bounds = currentLayout ? reportedBounds : undefined;
   const bezel = fullscreen || inspect ? { side: 0, top: 0 } : BEZEL[view.device];
   const room = fullscreen ? 0 : ROOM;
   const angle = fullscreen || inspect ? 0 : view.angle;
@@ -250,7 +258,8 @@ function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bound
   const outer = { width: focus.width * cos + focus.height * sin, height: focus.width * sin + focus.height * cos };
   const fit = box ? Math.max(0.05, Math.min(1, (box.width - room * 2) / outer.width, (box.height - room * 2) / outer.height)) : 0;
   // 素材内部尺寸变化不驱动外层缩放；窗口变化或再次点击适应时才重新取景。
-  const fitKey = `${fullscreen}:${view.framing}:${view.device}:${physical.width}x${physical.height}:${box?.width}x${box?.height}:${view.fitRequest}:${Boolean(inspect && bounds)}:${view.zoom === 'fit'}`;
+  const layout = `${fullscreen}:${view.framing}:${view.device}:${physical.width}x${physical.height}`;
+  const fitKey = `${layout}:${box?.width}x${box?.height}:${view.fitRequest}:${Boolean(inspect && bounds)}:${view.zoom === 'fit'}:${source}`;
   const [fitted, setFitted] = useState({ key: fitKey, scale: fit });
   if (fitted.key !== fitKey) setFitted({ key: fitKey, scale: fit });
   const fittedScale = fitted.key === fitKey ? fitted.scale : fit;
@@ -334,16 +343,16 @@ function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bound
     turnFade.current?.cancel();
   }, []);
 
-  const layout = `${fullscreen}:${view.framing}:${view.device}:${physical.width}x${physical.height}`;
   const contentRef = useRef<HTMLDivElement>(null);
-  const last = useRef({ layout, angle, turn, width: outer.width, height: outer.height, hostWidth: 0, hostHeight: 0, centerRequest: view.centerRequest, fitRequest: view.fitRequest, measured: Boolean(bounds) });
+  const last = useRef({ layout, source, turn, width: outer.width, height: outer.height, hostWidth: 0, hostHeight: 0, centerRequest: view.centerRequest, fitRequest: view.fitRequest, measured: Boolean(bounds) });
   useLayoutEffect(() => {
     if (!box || !requestedScale || !controls.instance.isInitialized) return;
     const prev = last.current;
-    last.current = { layout, angle, turn, width: outer.width, height: outer.height, hostWidth: box.width, hostHeight: box.height, centerRequest: view.centerRequest, fitRequest: view.fitRequest, measured: Boolean(bounds) };
+    last.current = { layout, source, turn, width: outer.width, height: outer.height, hostWidth: box.width, hostHeight: box.height, centerRequest: view.centerRequest, fitRequest: view.fitRequest, measured: Boolean(bounds) };
     const resized = prev.layout !== layout || !inspect && (prev.width !== outer.width || prev.height !== outer.height);
     const hostResized = prev.hostWidth !== box.width || prev.hostHeight !== box.height;
-    const refit = prev.fitRequest !== view.fitRequest || !prev.measured && Boolean(bounds) || !prev.hostWidth || view.zoom === 'fit' && hostResized;
+    const refit = prev.fitRequest !== view.fitRequest || !prev.measured && Boolean(bounds) || !prev.hostWidth ||
+      view.zoom === 'fit' && (hostResized || inspect && prev.source !== source);
     if (prev.centerRequest !== view.centerRequest && !resized) {
       void controls.centerView(undefined, 0);
       return;
@@ -366,7 +375,7 @@ function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bound
       turnFade.current?.cancel();
       turnFade.current = contentRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 120, easing: 'ease-out', fill: 'backwards' }) ?? null;
     }
-  }, [layout, requestedScale, angle, turn, outer.width, outer.height, box?.width, box?.height, view.zoom, view.fitRequest, view.centerRequest, fullscreen]);
+  }, [layout, source, requestedScale, angle, turn, outer.width, outer.height, box?.width, box?.height, view.zoom, view.fitRequest, view.centerRequest, fullscreen]);
 
   useEffect(() => {
     const reveal = (event: MessageEvent) => {
@@ -475,7 +484,7 @@ function DevicePreviewCanvas({ view, viewport, fullscreen = false, active, bound
             left: (physical.width - content.width) / 2, top: (physical.height - content.height) / 2,
             transform: `rotate(${-turn}deg)`,
           }}>
-            <div className="device-page">{children}</div>
+            <div className="device-page" data-inset={inspect && hasPreviewInset(bounds, physical) || undefined}>{children}</div>
           </div>
         </div>
       </div>
