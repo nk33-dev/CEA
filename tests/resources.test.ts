@@ -129,6 +129,27 @@ describe('implementation resources', () => {
     expect(lib.getAsset(asset.id)).toEqual(asset);
   });
 
+  it('keeps the old component and its files if an overwrite fails while saving media', () => {
+    const lib = open();
+    const asset = seed(lib);
+    const original = lib.addMedia(asset.id, 'original.png', bytes);
+    const source = open();
+    seed(source);
+    source.addMedia(asset.id, 'replacement.png', bytes);
+    const replacement = parsePackage(exportLibrary(source));
+    replacement.assets[0].title = 'Replacement';
+    const failure = vi.spyOn(lib.repo, 'setCover').mockImplementationOnce(() => { throw new Error('Could not save cover'); });
+    try {
+      expect(() => importPackage(lib, replacement, 'overwrite')).toThrow('Could not save cover');
+    } finally { failure.mockRestore(); }
+    expect(lib.getAsset(asset.id)).toEqual(original);
+    expect(fs.readFileSync(lib.resolve(original.media[0].path)!)).toEqual(Buffer.from(bytes));
+    expect(fs.readFileSync(lib.getPlaybackFile(asset.id, 'html', 'resources/art.png').abs)).toEqual(Buffer.from(bytes));
+    expect(importPackage(lib, replacement, 'overwrite')).toMatchObject({ overwritten: 1 });
+    expect(lib.getAsset(asset.id).media[0].path).toMatch(/replacement\.png$/);
+    expect(fs.existsSync(lib.resolve(original.media[0].path)!)).toBe(false);
+  });
+
   it('backup, folder export and reference packages preserve resources, dependencies and editable source', () => {
     const lib = open();
     const asset = seed(lib);

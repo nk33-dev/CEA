@@ -5,7 +5,7 @@ import { contentLanguages, normalizeLocale } from '../../shared/locales.ts';
 import { ASSET_ID_PATTERN, assetDir, extOf, mimeOf, normalizeRelPath } from '../../shared/paths.ts';
 import { buildIdeaPrompt, buildReplicaPrompt, htmlSourceDocument, pickText } from '../../shared/prompt.ts';
 import { ASSET_TYPES, type AssetDetail, type AssetText, type AssetType, type DuplicateStrategy, type FileRole, type ImportPreview, type ImportResult, type Variant } from '../../shared/types.ts';
-import { badRequest } from '../errors.ts';
+import { badRequest, conflict } from '../errors.ts';
 import { Library } from '../library.ts';
 import { previewScale, previewViewport, type PreviewViewport } from '../../shared/preview.ts';
 import { cleanLabels } from '../../shared/contentLocale.ts';
@@ -405,8 +405,12 @@ export function previewImport(lib: Library | null, pkg: ParsedPackage): ImportPr
  * 把素材包合并进 lib。重复判断依据稳定的素材 ID：
  * skip 保留现有素材；overwrite 用包里的版本替换；copy 以新 ID 另存一份。
  */
-export function importPackage(lib: Library, pkg: ParsedPackage, duplicates: DuplicateStrategy): ImportResult {
+export function importPackage(lib: Library, pkg: ParsedPackage, duplicates: DuplicateStrategy, previewedDuplicates?: ReadonlySet<string>): ImportResult {
   const result: ImportResult = { created: 0, overwritten: 0, copied: 0, skipped: 0, libraryPath: lib.root };
+  const mayOverwrite = (id: string) => duplicates === 'overwrite' && (!previewedDuplicates || previewedDuplicates.has(id));
+  if (duplicates === 'overwrite' && previewedDuplicates && pkg.assets.some(asset => !mayOverwrite(asset.id) && lib.repo.getAsset(asset.id))) {
+    throw conflict('新增了重复组件，请重新选择导入文件并确认覆盖范围');
+  }
   // 素材文件夹是手写的，分类和标签写成已有词的显示名时归到那个词；备份包按原样恢复
   if (!pkg.formatVersion) alignVocabulary(lib, pkg);
 
@@ -441,17 +445,14 @@ export function importPackage(lib: Library, pkg: ParsedPackage, duplicates: Dupl
     for (const v of a.variants) for (const resource of v.resources ?? []) {
       if (!resourceData[`${v.framework}/${resource.path}`]) throw badRequest(`资源文件丢失：${resource.path}`);
     }
-    let id: string | undefined = a.id;
-    let title = a.title;
-    if (exists) {
-      if (duplicates === 'overwrite') lib.replaceAsset(a.id);
-      else {
-        id = undefined;
-        title = `${a.title}（导入副本）`;
-      }
-    }
-    const created = lib.createAsset({
-      title,
+    const copy = exists && duplicates === 'copy';
+    const media = a.media.map(({ zipPath, ...file }) => {
+      const data = pkg.files[zipPath];
+      if (!data) throw badRequest(`媒体文件丢失：${file.path}`);
+      return { ...file, data };
+    });
+    lib.createAsset({
+      title: copy ? `${a.title}（导入副本）` : a.title,
       type: a.type,
       categoryId: a.categoryId ? categoryMap.get(a.categoryId) ?? null : null,
       tags: a.tags,
@@ -462,19 +463,12 @@ export function importPackage(lib: Library, pkg: ParsedPackage, duplicates: Dupl
       favorite: a.favorite,
       previewScale: a.previewScale,
       previewViewport: a.previewViewport,
-    }, { id, createdAt: a.createdAt, updatedAt: a.updatedAt, resourceData });
-    const newId = created.id;
-    const translatedTags = new Map(Object.entries(a.tagLabels ?? {}).map(([name, labels]) => [name.toLowerCase(), labels]));
-    for (const tag of created.tags) {
-      const labels = translatedTags.get(tag.toLowerCase());
-      if (labels) {
-        lib.repo.setTagLabels(tag, { ...labels, ...lib.repo.getTagLabels(tag) });
-      }
-    }
-    lib.repo.transaction(() => {
-      for (const f of a.media) lib.writeImportedMedia(newId, f.path, pkg.files[f.zipPath], { mime: f.mime, label: f.label });
-      lib.repo.setCover(newId, a.cover ? `${assetDir(newId)}/${a.cover}` : null);
-      if (a.deletedAt) lib.repo.setDeletedAt(newId, a.deletedAt);
+    }, {
+      id: copy ? undefined : a.id,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+      resourceData,
+      imported: { overwrite: exists && mayOverwrite(a.id), media, cover: a.cover, deletedAt: a.deletedAt, tagLabels: a.tagLabels },
     });
     if (!exists) result.created++;
     else if (duplicates === 'overwrite') result.overwritten++;

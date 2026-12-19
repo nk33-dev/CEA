@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppState } from '../server/app.ts';
 import { Library } from '../server/library.ts';
+import { exportLibrary } from '../server/transfer/zip.ts';
 import { seedTestLibrary } from './helpers/library.ts';
 import { listenForFetch } from './helpers/http.ts';
 
@@ -219,6 +220,24 @@ describe('导入导出接口', () => {
     const reused = await request('/api/import', 'POST', { token, mode: 'merge', duplicates: 'copy' });
     expect(reused.status).toBe(400);
     expect(lib.listAssets()).toHaveLength(2);
+  });
+
+  it('导入只覆盖预览时列出的重复组件', async () => {
+    const source = Library.open(path.join(dir, 'source'));
+    const existing = lib.getAsset('weather-day-switcher');
+    try {
+      source.createAsset({ ...existing, categoryId: null, title: 'Replacement' });
+      source.createAsset({ ...existing, categoryId: null, id: 'new-component', title: 'From backup' });
+      const previewed = await fetch(base + '/api/import/preview', {
+        method: 'POST', headers: { 'x-cea-client': '1' }, body: Buffer.from(exportLibrary(source)),
+      });
+      const { token, preview } = await previewed.json();
+      expect(preview.duplicates.map((asset: { id: string }) => asset.id)).toEqual([existing.id]);
+      lib.createAsset({ ...existing, id: 'new-component', title: 'Created after preview' });
+      expect((await request('/api/import', 'POST', { token, mode: 'merge', duplicates: 'overwrite' })).status).toBe(409);
+      expect(lib.getAsset(existing.id).title).toBe(existing.title);
+      expect(lib.getAsset('new-component').title).toBe('Created after preview');
+    } finally { source.close(); }
   });
 });
 

@@ -88,8 +88,14 @@ export async function mockLibrary(page: Page) {
       duplicates: [{ id: 'demo-a', title: '演示卡片 A', existingTitle: '演示卡片 A' }],
       items: [{ id: 'demo-a', title: '演示卡片 A', frameworks: ['html'] }],
     } });
-    if (pathname === '/api/import') return json({ created: 0, overwritten: body.duplicates === 'overwrite' ? 1 : 0,
-      copied: body.duplicates === 'copy' ? 1 : 0, skipped: body.duplicates === 'skip' ? 1 : 0, libraryPath: currentPath });
+    if (pathname === '/api/import') {
+      if (body.mode === 'new') {
+        currentPath = body.targetPath;
+        return json({ created: 1, overwritten: 0, copied: 0, skipped: 0, libraryPath: currentPath });
+      }
+      return json({ created: 0, overwritten: body.duplicates === 'overwrite' ? 1 : 0,
+        copied: body.duplicates === 'copy' ? 1 : 0, skipped: body.duplicates === 'skip' ? 1 : 0, libraryPath: currentPath });
+    }
     if (pathname === '/api/categories') {
       if (method === 'POST') { const category = { id: `category-${++sequence}`, name: body.name, count: 0, sort: categories.length }; categories.push(category); return json(category); }
       return json(categories.map(category => ({ ...category, count: all.filter(asset => asset.categoryId === category.id).length })));

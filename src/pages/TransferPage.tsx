@@ -63,7 +63,7 @@ async function readDropped(entries: FileSystemEntry[], signal: AbortSignal): Pro
 }
 
 export function TransferPage() {
-  useUi();
+  const { language } = useUi();
   const { info, refresh, notify } = useLibrary();
   const [format, setFormat] = useState<ExportFormat>('backup');
   const [exporting, setExporting] = useState(false);
@@ -83,12 +83,18 @@ export function TransferPage() {
   const input = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   const loading = useRef<AbortController | null>(null);
+  const libraryPath = info?.path;
   useEffect(() => {
     loading.current?.abort();
+    loading.current = null;
     busy.current = false;
-    setSource(''); setPreview(null); setResult(null); setError(null); setReading(false);
+    setSource('');
+    setPreview(null);
+    setResult(previous => previous?.libraryPath === libraryPath ? previous : null);
+    setError(null);
+    setReading(false);
     return () => loading.current?.abort();
-  }, [info?.libraryId]);
+  }, [info?.libraryId, libraryPath]);
 
   const download = async () => {
     setExporting(true);
@@ -115,6 +121,8 @@ export function TransferPage() {
     setPreview(null);
     setResult(null);
     setMode('merge');
+    setDuplicates('skip');
+    setTargetPath('');
     setError(null);
     setReading(true);
     try {
@@ -148,7 +156,8 @@ export function TransferPage() {
     setError(null);
     try {
       const targetMode = preview.preview.source === 'backup' ? mode : 'merge';
-      const r = await api.runImport({ token: preview.token, mode: targetMode, duplicates, targetPath: targetMode === 'new' ? targetPath.trim() : undefined });
+      const strategy = targetMode === 'merge' && preview.preview.duplicates.length ? duplicates : 'skip';
+      const r = await api.runImport({ token: preview.token, mode: targetMode, duplicates: strategy, targetPath: targetMode === 'new' ? targetPath.trim() : undefined });
       setResult(r);
       setPreview(null);
       await refresh();
@@ -157,6 +166,7 @@ export function TransferPage() {
   };
 
   const p = preview?.preview;
+  const exportDate = p?.exportedAt ? new Date(p.exportedAt) : null;
 
   return (
     <div className="workspace workspace-admin transfer">
@@ -206,7 +216,7 @@ export function TransferPage() {
                 <button type="button" className="link-btn" onClick={reset} disabled={importing}>{uiText("换一个")}</button>
               </div>
               <p className="import-facts">
-                {p.source === 'backup' ? uiText("完整备份") : uiText("素材文件夹")} · {p.assetCount}{uiText(" 个组件 · ")}{p.fileCount}{uiText(" 个文件 ")}{p.exportedAt && uiText(" · {{value0}} 导出", {value0: new Date(p.exportedAt).toLocaleDateString('zh-CN')})}
+                {p.source === 'backup' ? uiText("完整备份") : uiText("素材文件夹")} · {p.assetCount}{uiText(" 个组件 · ")}{p.fileCount}{uiText(" 个文件 ")}{exportDate && Number.isFinite(exportDate.getTime()) && uiText(" · {{value0}} 导出", {value0: exportDate.toLocaleDateString(language)})}
               </p>
               {p.items.length > 0 && <ul className="import-items">
                 {p.items.slice(0, 50).map(a => <li key={a.id}>

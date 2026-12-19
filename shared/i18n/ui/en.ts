@@ -424,6 +424,7 @@ export const en: Record<string, string> = {
   "查看格式": "View format",
   "导入 {{value0}} 个组件": "Import {{value0}} components",
   "正在导入…": "Importing…",
+  "新增了重复组件，请重新选择导入文件并确认覆盖范围": "More components now have matching IDs. Choose the import file again to review what would be overwritten.",
   "继续导入": "Import more",
   "导入完成": "Import complete",
   " 新增 ": " Added ",

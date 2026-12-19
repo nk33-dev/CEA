@@ -21,6 +21,22 @@ const MAX_RESOURCE_BYTES = 1024 * 1024 * 1024;
 /** 键为 <framework>/<相对资源路径>，仅导入时携带文件内容。 */
 export type ResourceData = Record<string, Uint8Array>;
 
+interface ImportedAssetParts {
+  overwrite: boolean;
+  media: { path: string; mime: string; label: string; data: Uint8Array }[];
+  cover: string | null;
+  deletedAt?: string;
+  tagLabels?: Record<string, Record<string, string>>;
+}
+
+interface CreateAssetOptions {
+  id?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  resourceData?: ResourceData;
+  imported?: ImportedAssetParts;
+}
+
 interface Marker {
   format: 'craft-every-aspect-library';
   libraryId: string;
@@ -200,11 +216,10 @@ export class Library {
     return { ...variant, files: code, ...(resources.length ? { resources } : {}), ...(resolved.mode === 'both' ? { supportsDarkMode: true } : {}) };
   }
 
-  createAsset(input: AssetInput, options: { id?: string; createdAt?: string; updatedAt?: string; resourceData?: ResourceData } = {}): AssetDetail {
+  createAsset(input: AssetInput, options: CreateAssetOptions = {}): AssetDetail {
     const clean = this.validate(input);
     const requested = (options.id ?? input.id ?? '').trim();
     if (requested && !ASSET_ID_PATTERN.test(requested)) throw badRequest('素材 ID 只能用小写字母、数字和连字符，最长 64 个字符');
-    if (requested && this.repo.getAsset(requested)) throw conflict(`素材 ID「${requested}」已被占用`);
     const id = requested || this.uniqueId(clean.title);
     const record: AssetRecord = {
       id,
@@ -220,15 +235,35 @@ export class Library {
       createdAt: options.createdAt ?? now(),
       updatedAt: options.updatedAt ?? options.createdAt ?? now(),
     };
-    const written = this.writeCode(id, clean.variants, options.resourceData);
+    const directory = this.absAssetDir(id);
+    let previousDirectory: string | undefined;
+    let writing = false;
     try {
       this.repo.transaction(() => {
+        const exists = !!this.repo.getAsset(id);
+        if (exists && !options.imported?.overwrite) throw conflict(`素材 ID「${id}」已被占用`);
+        if (fs.existsSync(directory)) {
+          if (!exists) throw conflict(`素材目录「${id}」已存在`);
+          // 数据库回滚不会恢复磁盘文件，先留住原目录，等导入写完再清理。
+          const previous = path.join(this.root, `.replace-${crypto.randomUUID()}`);
+          fs.renameSync(directory, previous);
+          previousDirectory = previous;
+        }
+        if (exists) this.repo.deleteAsset(id);
+        writing = true;
+        const written = this.writeCode(id, clean.variants, options.resourceData);
         this.repo.insertAsset(record);
         this.saveParts(id, clean, written);
+        if (options.imported) this.saveImportedParts(id, options.imported);
       });
     } catch (e) {
-      fs.rmSync(this.absAssetDir(id), { recursive: true, force: true });
+      if (writing) fs.rmSync(directory, { recursive: true, force: true });
+      if (previousDirectory) fs.renameSync(previousDirectory, directory);
       throw e;
+    }
+    if (previousDirectory) {
+      try { fs.rmSync(previousDirectory, { recursive: true, force: true }); }
+      catch (e) { console.error('组件已覆盖，旧目录清理失败：', previousDirectory, e); }
     }
     return this.getAsset(id);
   }
@@ -288,11 +323,6 @@ export class Library {
     this.manageAssets([id], 'delete');
   }
 
-  /** 导入覆盖需要替换同一 ID，不经过回收站。 */
-  replaceAsset(id: string) {
-    this.removeAssets([id]);
-  }
-
   setFavorite(id: string, favorite: boolean) {
     if (!this.repo.setFavorite(id, favorite)) throw notFound('素材不存在或已被删除');
   }
@@ -346,16 +376,6 @@ export class Library {
     const abs = this.resolve(file.path);
     if (abs) fs.rmSync(abs, { force: true });
     return this.getAsset(id);
-  }
-
-  /** 导入时直接写入一份媒体文件，rel 是相对素材目录的路径，例如 media/a.png */
-  writeImportedMedia(id: string, rel: string, data: Uint8Array, meta: { mime: string; label: string }) {
-    const target = `${assetDir(id)}/${rel}`;
-    const abs = this.resolve(target);
-    if (!abs) throw badRequest(`文件路径不合法：${rel}`);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, data);
-    this.repo.addFile(id, { role: 'media', framework: '', path: target, mime: meta.mime, size: data.byteLength, label: meta.label });
   }
 
   // ---- 分类与标签 ----
@@ -482,6 +502,24 @@ export class Library {
     this.repo.setTexts(id, clean.texts);
     this.repo.setVariants(id, clean.variants);
     this.repo.replaceCodeFiles(id, written);
+  }
+
+  private saveImportedParts(id: string, parts: ImportedAssetParts) {
+    for (const { path: relative, mime, label, data } of parts.media) {
+      const target = `${assetDir(id)}/${relative}`;
+      const absolute = this.resolve(target);
+      if (!absolute) throw badRequest(`文件路径不合法：${relative}`);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, data);
+      this.repo.addFile(id, { role: 'media', framework: '', path: target, mime, size: data.byteLength, label });
+    }
+    this.repo.setCover(id, parts.cover ? `${assetDir(id)}/${parts.cover}` : null);
+    if (parts.deletedAt) this.repo.setDeletedAt(id, parts.deletedAt);
+    const translatedTags = new Map(Object.entries(parts.tagLabels ?? {}).map(([name, labels]) => [name.toLowerCase(), labels]));
+    for (const tag of this.repo.getTags(id)) {
+      const labels = translatedTags.get(tag.toLowerCase());
+      if (labels) this.repo.setTagLabels(tag, { ...labels, ...this.repo.getTagLabels(tag) });
+    }
   }
 
   /** 根据名称生成可读的 ID，例如 weather-day-switcher；中文名称没有可用字母时用随机后缀 */

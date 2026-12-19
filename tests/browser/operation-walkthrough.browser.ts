@@ -274,7 +274,9 @@ test('transfer ZIP, duplicate strategies, folder export and settings library pic
   await page.locator('.transfer-done .link-btn').click();
   for (const strategy of ['跳过', '覆盖', '另存副本']) {
     await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'demo.zip', mimeType: 'application/zip', buffer: Buffer.from('demo') });
-    await page.getByRole('radiogroup', { name: '重复的组件', exact: true }).getByRole('radio', { name: strategy, exact: true }).check();
+    const duplicates = page.getByRole('radiogroup', { name: '重复的组件', exact: true });
+    await expect(duplicates.getByRole('radio', { name: '跳过', exact: true })).toBeChecked();
+    await duplicates.getByRole('radio', { name: strategy, exact: true }).check();
     await page.getByRole('button', { name: '导入 1 个组件', exact: true }).click();
     await expect(page.getByText('导入完成', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '继续导入', exact: true }).click();
@@ -291,6 +293,7 @@ test('transfer ZIP, duplicate strategies, folder export and settings library pic
   await expect(page.getByText('导入完成', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '继续导入', exact: true }).click();
   await page.getByRole('button', { name: '选择文件夹', exact: true }).click();
+  await expect(page.locator('.workspace-head code')).toHaveText(`${DEMO_ROOT}\\Restored`);
   picker = page.getByRole('dialog');
   await picker.getByRole('textbox', { name: '文件夹路径，可以直接粘贴后回车', exact: true }).fill(`${DEMO_ROOT}\\Import`);
   await picker.getByRole('textbox', { name: '文件夹路径，可以直接粘贴后回车', exact: true }).press('Enter');
@@ -298,11 +301,11 @@ test('transfer ZIP, duplicate strategies, folder export and settings library pic
   await expect(page.getByRole('button', { name: '导入 1 个组件', exact: true })).toBeVisible();
   const imported = page.waitForRequest(request => new URL(request.url()).pathname === '/api/import');
   await page.getByRole('button', { name: '导入 1 个组件', exact: true }).click();
-  expect((await imported).postDataJSON()).toMatchObject({ mode: 'merge' });
+  expect((await imported).postDataJSON()).toMatchObject({ mode: 'merge', duplicates: 'skip' });
   await expect(page.getByText('导入完成', { exact: true })).toBeVisible();
   await page.locator('.topnav').getByRole('link', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '复制路径', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(DEMO_ROOT);
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(`${DEMO_ROOT}\\Restored`);
   await page.getByRole('button', { name: `从列表移除 ${DEMO_ROOT}\\Recent`, exact: true }).click();
   await expect(page.locator('.recent')).toHaveCount(0);
   await page.getByRole('button', { name: '打开素材文件夹', exact: true }).click();
@@ -312,7 +315,7 @@ test('transfer ZIP, duplicate strategies, folder export and settings library pic
   await picker.getByRole('textbox', { name: '新文件夹名称', exact: true }).fill('New');
   await picker.getByRole('button', { name: '新建', exact: true }).click();
   await picker.getByRole('button', { name: '切换到这里', exact: true }).click();
-  await expect(page.locator('.lib-card-main code')).toHaveText(`${DEMO_ROOT}\\New`);
+  await expect(page.locator('.lib-card-main code')).toHaveText(`${DEMO_ROOT}\\Restored\\New`);
   expect(demo.unexpected).toEqual([]);
 });
 

@@ -83,18 +83,21 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
 
   const json = express.json({ limit: '8mb' });
   const raw = express.raw({ type: () => true, limit: '2gb' });
-  const pendingImports = new BoundedCache<{ pkg: ParsedPackage; library: Library | null }>({ count: 4, bytes: 512 * 1024 * 1024, ttl: 30 * 60_000 });
+  const pendingImports = new BoundedCache<{ pkg: ParsedPackage; library: Library; duplicateIds: Set<string> }>({ count: 4, bytes: 512 * 1024 * 1024, ttl: 30 * 60_000 });
   const drafts = new BoundedCache<{ title: string; variant: Variant; resourceAssetId?: string; library: Library | null }>({ count: 64, bytes: 64 * 1024 * 1024, ttl: 10 * 60_000 });
   const clearSessions = () => { pendingImports.clear(); drafts.clear(); };
 
   /** 备份包按原样恢复；其他 ZIP 和文件夹按素材文件夹格式解析 */
   const stage = (files: Record<string, Uint8Array>, name: string) => {
     const pkg: ParsedPackage | FolderPackage = isBackupPackage(files) ? parsePackageFiles(files) : parseFolderFiles(files, name);
+    const library = state.lib;
+    const preview = previewImport(library, pkg);
     const token = crypto.randomUUID();
     const bytes = Object.values(pkg.files).reduce((sum, file) => sum + file.byteLength, 0) + Buffer.byteLength(JSON.stringify(pkg.assets), 'utf8') * 2;
-    if (!pendingImports.set(token, { pkg, library: current.lib }, bytes)) throw new HttpError(413, '导入文件太大，请分批导入');
+    const duplicateIds = new Set(preview.duplicates.map(asset => asset.id));
+    if (!pendingImports.set(token, { pkg, library, duplicateIds }, bytes)) throw new HttpError(413, '导入文件太大，请分批导入');
     const problems = (pkg as Partial<FolderPackage>).problems ?? [];
-    return { token, preview: { ...previewImport(state.lib, pkg), source: pkg.formatVersion ? 'backup' as const : 'folder' as const, problems } };
+    return { token, preview: { ...preview, source: pkg.formatVersion ? 'backup' as const : 'folder' as const, problems } };
   };
 
   const libraryInfo = () => {
@@ -298,7 +301,7 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
 
   app.post('/api/import/preview', raw, asyncRoute((req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('请选择要导入的 ZIP 文件');
-    const name = String(req.query.name ?? '').replace(/.zip$/i, '') || 'asset';
+    const name = String(req.query.name ?? '').replace(/\.zip$/i, '') || 'asset';
     res.json(stage(unzipSafe(new Uint8Array(req.body)), name));
   }));
 
@@ -335,7 +338,7 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
       res.json(result);
       return;
     }
-    const result = importPackage(state.lib, pending.pkg, duplicates);
+    const result = importPackage(pending.library, pending.pkg, duplicates, pending.duplicateIds);
     pendingImports.delete(String(req.body.token));
     res.json(result);
   }));
