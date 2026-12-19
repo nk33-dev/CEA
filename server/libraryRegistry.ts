@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { z } from 'zod';
-import { configDir, resolveLibraryPath } from './config.ts';
+import { configDir, resolveLibraryPath, sameLibraryPath, writeConfigFile } from './config.ts';
 import { Library } from './library.ts';
 
 const accessSchema = z.enum(['read', 'write']);
@@ -14,7 +13,6 @@ const entrySchema = z.object({
 const registrySchema = z.object({ version: z.literal(1), libraries: z.array(entrySchema) });
 export type RegisteredLibrary = z.infer<typeof entrySchema>;
 export type LibraryAccess = z.infer<typeof accessSchema>;
-const samePath = (a: string, b: string) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 export function registeredLibraries(): RegisteredLibrary[] {
   const file = path.join(configDir(), 'libraries.json');
@@ -32,15 +30,7 @@ export function registeredLibraries(): RegisteredLibrary[] {
 }
 
 function saveLibraries(libraries: RegisteredLibrary[]) {
-  const directory = configDir();
-  fs.mkdirSync(directory, { recursive: true });
-  const temporary = path.join(directory, `libraries-${crypto.randomUUID()}.tmp`);
-  try {
-    fs.writeFileSync(temporary, JSON.stringify(registrySchema.parse({ version: 1, libraries }), null, 2), { flag: 'wx' });
-    fs.renameSync(temporary, path.join(directory, 'libraries.json'));
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
+  writeConfigFile('libraries.json', registrySchema.parse({ version: 1, libraries }));
 }
 
 export function findRegisteredLibrary(selector: string): RegisteredLibrary | undefined {
@@ -51,7 +41,7 @@ export function registerLibrary(directory: string, options: { alias: string; nam
   const identity = Library.identify(directory);
   const libraries = registeredLibraries();
   const existing = libraries.find(library => library.id === identity.libraryId);
-  if (existing && !samePath(existing.path, identity.root)) {
+  if (existing && !sameLibraryPath(existing.path, identity.root)) {
     throw new Error(`此库 ID 已注册在 ${existing.path}。移动目录请使用 cea library relink ${existing.alias} <新路径>。`);
   }
   const entry = entrySchema.parse({
@@ -129,9 +119,9 @@ export function resolveCliLibrary(selector?: string, write = false): LibraryTarg
   } else directory = resolveLibraryPath([])?.path;
   if (!directory) throw new Error('尚未配置素材库。使用 cea library add <已有目录> --alias <别名>，或 library init 创建新库。');
   const identity = Library.identify(directory);
-  registered ??= libraries.find(library => library.id === identity.libraryId || samePath(library.path, identity.root));
+  registered ??= libraries.find(library => library.id === identity.libraryId || sameLibraryPath(library.path, identity.root));
   if (registered && registered.id !== identity.libraryId) throw new Error('目录中的库 ID 与注册记录不一致，请使用 library relink 重新关联。');
-  if (registered && !samePath(registered.path, identity.root)) throw new Error('同一库 ID 已关联其他目录，请使用 library relink 明确切换位置。');
+  if (registered && !sameLibraryPath(registered.path, identity.root)) throw new Error('同一库 ID 已关联其他目录，请使用 library relink 明确切换位置。');
   if (write && registered?.access === 'read') throw new Error(`素材库 ${registered.alias} 为只读。可使用 cea library set ${registered.alias} --access write 明确授权写入。`);
   return {
     id: identity.libraryId, alias: registered?.alias, name: registered?.name ?? path.basename(identity.root),

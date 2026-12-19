@@ -7,7 +7,7 @@ import { mimeOf, normalizeRelPath } from '../shared/paths.ts';
 import { readTagQuery } from '../shared/search.ts';
 import type { AssetInput, DuplicateStrategy, Variant } from '../shared/types.ts';
 import { playbackDocument } from './playDocument.ts';
-import { configDir, forgetLibrary, LOCAL_CLI, readConfig, rememberLibrary } from './config.ts';
+import { configDir, forgetLibrary, LOCAL_CLI, readConfig, rememberLibrary, sameLibraryPath } from './config.ts';
 import { listDir, makeDir, reveal } from './fsBrowse.ts';
 import { badRequest, HttpError, notFound } from './errors.ts';
 import { Library } from './library.ts';
@@ -101,9 +101,9 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
   };
 
   const libraryInfo = () => {
-    const current = state.lib.root.toLowerCase();
+    const root = state.lib.root;
     const recent = (readConfig().recentLibraries ?? [])
-      .filter(p => path.resolve(p).toLowerCase() !== current)
+      .filter(p => !sameLibraryPath(p, root))
       .map(p => ({ path: p, available: Library.check(p) === 'library' }));
     return { ...state.lib.info(), recent, configDir: configDir(), cli: LOCAL_CLI };
   };
@@ -124,7 +124,7 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
     if (!target || !path.isAbsolute(target)) throw badRequest('请填写素材库目录的完整路径');
     const kind = Library.check(target);
     if (kind === 'occupied') throw badRequest('该目录已有其他文件。请选择空目录或已有素材库。');
-    if (current.lib?.root === path.resolve(target)) {
+    if (current.lib && sameLibraryPath(current.lib.root, target)) {
       rememberLibrary(current.lib.root);
       res.json(libraryInfo());
       return;
@@ -308,7 +308,7 @@ export function createApp(current: AppState, options: { distDir?: string } = {})
   app.post('/api/import/folder', json, asyncRoute((req, res) => {
     const dir = String(req.body?.path ?? '').trim();
     if (!dir || !path.isAbsolute(dir)) throw badRequest('请选择要导入的文件夹');
-    if (path.resolve(dir).toLowerCase() === state.lib.root.toLowerCase()) throw badRequest('这是当前素材库本身，不用导入');
+    if (sameLibraryPath(dir, state.lib.root)) throw badRequest('这是当前素材库本身，不用导入');
     res.json(stage(readFolder(dir), path.basename(dir)));
   }));
 

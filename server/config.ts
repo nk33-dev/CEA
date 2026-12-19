@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,29 +29,49 @@ function configFile() {
 
 export function readConfig(): AppConfig {
   try {
-    return JSON.parse(fs.readFileSync(configFile(), 'utf8')) as AppConfig;
+    const raw: unknown = JSON.parse(fs.readFileSync(configFile(), 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const { libraryPath, recentLibraries, ...other } = raw as Record<string, unknown>;
+    return {
+      ...other,
+      ...(typeof libraryPath === 'string' && libraryPath.trim() ? { libraryPath } : {}),
+      ...(Array.isArray(recentLibraries) ? {
+        recentLibraries: recentLibraries.filter((entry): entry is string => typeof entry === 'string' && !!entry.trim()),
+      } : {}),
+    };
   } catch {
     return {};
   }
 }
 
-export function writeConfig(config: AppConfig) {
-  fs.mkdirSync(configDir(), { recursive: true });
-  fs.writeFileSync(configFile(), JSON.stringify(config, null, 2));
+export function writeConfigFile(name: 'config.json' | 'libraries.json', data: unknown) {
+  const directory = configDir();
+  fs.mkdirSync(directory, { recursive: true });
+  const temporary = path.join(directory, `${name}-${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { flag: 'wx' });
+    fs.renameSync(temporary, path.join(directory, name));
+  } finally { fs.rmSync(temporary, { force: true }); }
 }
 
-const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+export function sameLibraryPath(first: string, second: string) {
+  const firstPath = path.resolve(first);
+  const secondPath = path.resolve(second);
+  return process.platform === 'win32'
+    ? firstPath.toLowerCase() === secondPath.toLowerCase()
+    : firstPath === secondPath;
+}
 
 /** 记下当前素材库，同时放到最近列表最前面 */
 export function rememberLibrary(root: string) {
   const config = readConfig();
-  const recent = [root, ...(config.recentLibraries ?? []).filter(p => !samePath(p, root))].slice(0, 8);
-  writeConfig({ ...config, libraryPath: root, recentLibraries: recent });
+  const recent = [root, ...(config.recentLibraries ?? []).filter(p => !sameLibraryPath(p, root))].slice(0, 8);
+  writeConfigFile('config.json', { ...config, libraryPath: root, recentLibraries: recent });
 }
 
 export function forgetLibrary(root: string) {
   const config = readConfig();
-  writeConfig({ ...config, recentLibraries: (config.recentLibraries ?? []).filter(p => !samePath(p, root)) });
+  writeConfigFile('config.json', { ...config, recentLibraries: (config.recentLibraries ?? []).filter(p => !sameLibraryPath(p, root)) });
 }
 
 /** 未选择素材库时返回 null，由首次配置流程选择位置。 */

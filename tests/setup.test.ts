@@ -13,6 +13,7 @@ let root: string;
 let server: Server | undefined;
 let state: AppState;
 let base: string;
+const launchTimeout = 10_000;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'cea-setup-'));
@@ -53,7 +54,7 @@ function launch() {
     `await import(${JSON.stringify(new URL('../server/main.ts', import.meta.url).href)}); setTimeout(() => process.emit("SIGTERM"), 50);`], {
     cwd: process.cwd(),
     env: { ...process.env, CEA_PORT: '0' },
-    encoding: 'utf8', timeout: 10_000,
+    encoding: 'utf8', timeout: launchTimeout,
   });
 }
 
@@ -63,7 +64,7 @@ it('全新配置可以启动服务，退出后仍未创建默认素材库', () =
   expect(process.status).toBe(0);
   expect(process.stdout).toContain('首次使用：请在页面中选择素材库位置');
   expect(fs.readdirSync(root)).toEqual([]);
-});
+}, launchTimeout + 1000);
 
 it('已保存的库随启动恢复，失效位置不重新创建为空库', () => {
   const target = path.join(root, 'existing');
@@ -79,7 +80,7 @@ it('已保存的库随启动恢复，失效位置不重新创建为空库', () =
   expect(missing.stdout).toContain('首次使用');
   expect(fs.existsSync(target)).toBe(false);
   expect(readConfig().libraryPath).toBe(target);
-});
+}, 2 * launchTimeout + 1000);
 
 it('显式参数、环境变量和已保存位置按优先级解析', () => {
   rememberLibrary(path.join(root, 'saved'));
@@ -89,6 +90,20 @@ it('显式参数、环境变量和已保存位置按优先级解析', () => {
   expect(resolveLibraryPath(['--library', path.join(root, 'argument')])?.path).toBe(path.join(root, 'argument'));
   expect(() => resolveLibraryPath(['--library'])).toThrow('需要填写');
   expect(() => resolveLibraryPath(['--library', '--serve-dist'])).toThrow('需要填写');
+});
+
+it('配置里的无效条目不妨碍重新选择素材库', async () => {
+  const config = path.join(root, 'config');
+  const saved = path.join(root, 'saved');
+  fs.mkdirSync(config);
+  fs.writeFileSync(path.join(config, 'config.json'), JSON.stringify({
+    libraryPath: 7, recentLibraries: [null, saved, '', {}], otherPreference: 'keep',
+  }));
+  expect(resolveLibraryPath([])).toBeNull();
+  await start();
+  const target = path.join(root, 'chosen');
+  expect((await select(target)).status).toBe(200);
+  expect(readConfig()).toEqual({ libraryPath: target, recentLibraries: [target, saved], otherPreference: 'keep' });
 });
 
 it('未配置时可以读取状态和浏览目录，数据接口返回明确提示', async () => {
@@ -147,13 +162,17 @@ it('配置写入失败时不替换当前库，仍能读取原来的内容', asyn
   await start();
   expect((await select(path.join(root, 'first'))).status).toBe(200);
   const active = state.lib;
-  const write = fs.writeFileSync;
-  vi.spyOn(fs, 'writeFileSync').mockImplementation((...args: Parameters<typeof fs.writeFileSync>) => {
-    if (String(args[0]) === path.join(root, 'config', 'config.json')) throw new Error('test: config unavailable');
-    return write(...args);
+  const config = path.join(root, 'config', 'config.json');
+  const contents = fs.readFileSync(config, 'utf8');
+  const rename = fs.renameSync;
+  vi.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+    if (target === config) throw new Error('test: config unavailable');
+    return rename(source, target);
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   expect((await select(path.join(root, 'second'))).status).toBe(500);
   expect(state.lib).toBe(active);
   expect(state.lib?.listAssets()).toEqual([]);
+  expect(fs.readFileSync(config, 'utf8')).toBe(contents);
+  expect(fs.readdirSync(path.dirname(config))).toEqual(['config.json']);
 });
