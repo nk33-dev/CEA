@@ -243,7 +243,7 @@ export class Repository {
   }
 
   setFavorite(id: string, favorite: boolean): boolean {
-    return this.db.prepare('update assets set favorite = ? where id = ?').run(favorite ? 1 : 0, id).changes > 0;
+    return this.db.prepare('update assets set favorite = ? where id = ? and deleted_at is null').run(favorite ? 1 : 0, id).changes > 0;
   }
 
   setCover(id: string, cover: string | null) {

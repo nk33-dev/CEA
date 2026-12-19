@@ -58,7 +58,7 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [liveId, setLiveId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [listVersion, setListVersion] = useState(0);
   const [selecting, setSelecting] = useState(params.get('select') === '1');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -104,7 +104,7 @@ export function HomePage() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [key, revision, info?.libraryId, retry]);
+  }, [key, revision, info?.libraryId, listVersion]);
   useEffect(() => { setLiveId(null); }, [selecting, info?.libraryId]);
   useEffect(() => {
     if (data && liveId && !data.items.some(item => item.id === liveId)) setLiveId(null);
@@ -140,6 +140,7 @@ export function HomePage() {
   }, [selectedTags, update, notify]);
   const onFavorite = useCallback((id: string, saved: boolean) => {
     setData(prev => prev && { ...prev, items: prev.items.map(a => a.id === id ? { ...a, favorite: saved } : a) });
+    setListVersion(version => version + 1);
   }, []);
   const toggleSelect = useCallback((id: string) => setSelected(prev => {
     const next = new Set(prev);
@@ -219,20 +220,20 @@ export function HomePage() {
       </div>
       {active.length > 0 && <div className="active-filters">
         {active.map(f => <button key={f.key} className="active-chip" aria-label={uiText("移除筛选：{{value0}}", {value0: f.label})} onClick={f.clear}>{f.label}<X size={12} /></button>)}
-        {active.length > 0 && <button className="link-btn" onClick={clear}>{uiText("清除筛选")}</button>}
+        <button className="link-btn" onClick={clear}>{uiText("清除筛选")}</button>
       </div>}
       <PreviewActivityStatus fetching={loading} />
       {error && data && <div className="workspace-feedback" role="alert">
         <span><strong>{uiText("列表未更新")}</strong>{error}</span>
-        <button type="button" className="btn btn-sm btn-quiet" onClick={() => setRetry(value => value + 1)}>{uiText("重试")}</button>
+        <button type="button" className="btn btn-sm btn-quiet" onClick={() => setListVersion(value => value + 1)}>{uiText("重试")}</button>
       </div>}
       <section className="results" aria-label={uiText("组件")} aria-busy={loading}>
-        {error && !data ? <div className="empty" role="alert"><p>{error}</p><button className="btn" onClick={() => setRetry(value => value + 1)}>{uiText("重试")}</button></div>
+        {error && !data ? <div className="empty" role="alert"><p>{error}</p><button className="btn" onClick={() => setListVersion(value => value + 1)}>{uiText("重试")}</button></div>
           : !data ? <div className="grid">{[0, 1, 2].map(i => <div key={i} className="card card-skeleton"><div className="card-stage" /></div>)}</div>
           : !info?.assetCount ? <div className="empty"><p className="empty-title">{uiText("开始你的组件收藏")}</p><div className="empty-actions">
             <Link to="/new" className="btn btn-dark">{uiText("添加组件")}</Link><Link to="/transfer" className="btn btn-quiet">{uiText("导入组件")}</Link>
           </div></div>
-          : !items.length ? <div className="empty"><p className="empty-title">{uiText("没有匹配的组件")}</p><button className="btn" onClick={clear}>{uiText("清除筛选")}</button></div>
+          : !items.length ? <div className="empty"><p className="empty-title">{uiText("没有匹配的组件")}</p></div>
           : <AssetGrid key={info.libraryId} items={items}>{a => <AssetCard asset={a} live={liveId === a.id} onLiveChange={setLiveId} locale={locale} tagLabels={tagLabels} activeTags={tagSet} selecting={selecting} selected={selected.has(a.id)} onToggleSelect={toggleSelect} onFavorite={onFavorite} onTag={toggleTag} onDelete={askDelete} />}</AssetGrid>}
       </section>
       {selecting && <div className="select-bar batch-bar" aria-label={uiText("批量管理")}>

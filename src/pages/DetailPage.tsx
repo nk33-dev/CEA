@@ -75,6 +75,8 @@ function DetailView({ initialAsset }: { initialAsset: AssetDetail }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [packing, setPacking] = useState(false);
+  const [savingFavorite, setSavingFavorite] = useState(false);
+  const favoriteBusy = useRef(false);
 
   const fw = asset ? pickFramework(asset.frameworks, preferredFramework) : preferredFramework;
   const support = useMemo(() => resolveTheme(asset.variants.find(v => v.framework === fw)), [asset.variants, fw]);
@@ -88,14 +90,20 @@ function DetailView({ initialAsset }: { initialAsset: AssetDetail }) {
   const notes = useMemo(() => (asset ? codeNotes(pickVariant(asset, fw)) : { motion: [], notes: [] }), [asset, fw]);
 
   const toggleFavorite = async () => {
+    if (favoriteBusy.current) return;
+    favoriteBusy.current = true;
+    setSavingFavorite(true);
     const next = !asset.favorite;
-    setAsset({ ...asset, favorite: next });
+    setAsset(previous => ({ ...previous, favorite: next }));
     try {
       await api.setFavorite(asset.id, next);
       void refresh();
     } catch (e) {
-      setAsset(a => a && { ...a, favorite: !next });
+      setAsset(previous => ({ ...previous, favorite: !next }));
       notify(uiText("收藏没有保存：{{value0}}", {value0: errorMessage(e)}));
+    } finally {
+      favoriteBusy.current = false;
+      setSavingFavorite(false);
     }
   };
 
@@ -152,7 +160,7 @@ function DetailView({ initialAsset }: { initialAsset: AssetDetail }) {
         </div>
         <div className="studio-actions">
           <ContentLanguage />
-          <button type="button" className={`btn btn-quiet fav-btn${asset.favorite ? ' is-on' : ''}`} aria-pressed={asset.favorite} onClick={toggleFavorite}>
+          <button type="button" className={`btn btn-quiet fav-btn${asset.favorite ? ' is-on' : ''}`} aria-pressed={asset.favorite} onClick={toggleFavorite} disabled={savingFavorite}>
             <Heart size={16} strokeWidth={1.8} aria-hidden="true" />
             {asset.favorite ? uiText("已收藏") : uiText("收藏")}
           </button>

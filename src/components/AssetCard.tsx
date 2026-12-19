@@ -51,7 +51,7 @@ export const AssetCard = memo(function AssetCard({ asset, live, onLiveChange, lo
   const [focused, setFocused] = useState(false);
   const [paused, setPaused] = useState(false);
   const [replay, setReplay] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [pendingFavorite, setPendingFavorite] = useState<boolean | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const [warmedVersion, setWarmedVersion] = useState<string | null>(null);
   const favoriteBusy = useRef(false);
@@ -103,26 +103,26 @@ export const AssetCard = memo(function AssetCard({ asset, live, onLiveChange, lo
   const summary = translatedValue(asset.summaries, locale, text => text);
   const extraTags = asset.tags.length - MAX_TAGS;
   const title = localizedTitle(asset, locale);
+  const favorite = pendingFavorite ?? asset.favorite;
 
   const toggleFavorite = async () => {
     if (favoriteBusy.current) return;
     favoriteBusy.current = true;
-    setSaving(true);
     const next = !asset.favorite;
-    onFavorite(asset.id, next);
+    setPendingFavorite(next);
     try {
-      await api.setFavorite(asset.id, next);
+      const saved = await api.setFavorite(asset.id, next);
+      onFavorite(asset.id, saved.favorite);
     } catch (e) {
-      onFavorite(asset.id, !next);
       notify(uiText("收藏没有保存：{{value0}}", {value0: errorMessage(e)}));
     } finally {
       favoriteBusy.current = false;
-      setSaving(false);
+      setPendingFavorite(null);
     }
   };
 
   return (
-    <article data-asset-id={asset.id} className={`card${selected ? ' is-selected' : ''}${asset.favorite ? ' is-fav' : ''}`}>
+    <article data-asset-id={asset.id} className={`card${selected ? ' is-selected' : ''}${favorite ? ' is-fav' : ''}`}>
       <div className="card-stage" ref={stageRef}
         onPointerMove={e => { if (e.isTrusted && e.pointerType === 'mouse') hover(true); }}
         onPointerLeave={() => hover(false)}
@@ -167,8 +167,8 @@ export const AssetCard = memo(function AssetCard({ asset, live, onLiveChange, lo
             <button type="button" className="card-act" aria-label={uiText("重播预览")} title={uiText("重播预览")} onClick={() => { start(); setReplay(k => k + 1); }}>
               <RotateCcw size={15} aria-hidden="true" />
             </button>
-            <button type="button" className={`card-act fav${asset.favorite ? ' is-on' : ''}`} aria-pressed={asset.favorite}
-              aria-label={asset.favorite ? uiText("取消收藏") : uiText("收藏")} title={asset.favorite ? uiText("取消收藏") : uiText("收藏")} onClick={toggleFavorite} disabled={saving}>
+            <button type="button" className={`card-act fav${favorite ? ' is-on' : ''}`} aria-pressed={favorite}
+              aria-label={favorite ? uiText("取消收藏") : uiText("收藏")} title={favorite ? uiText("取消收藏") : uiText("收藏")} onClick={toggleFavorite} disabled={pendingFavorite !== null}>
               <Heart size={15} strokeWidth={2} aria-hidden="true" />
             </button>
             <button type="button" className="card-act icon-btn-danger" aria-label={uiText("删除「{{value0}}」", {value0: title})} title={uiText("删除组件")} onClick={() => onDelete(asset.id)}><Trash2 size={15} aria-hidden="true" /></button>

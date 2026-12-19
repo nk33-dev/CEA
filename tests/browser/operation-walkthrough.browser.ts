@@ -15,6 +15,9 @@ test('browse, filter, preview, reuse, screenshots and deletion with isolated rec
   await expect(card.getByRole('button', { name: '取消收藏', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /^收藏/ }).first().click();
   await expect(page.locator('.card')).toHaveCount(1);
+  await card.getByRole('button', { name: '取消收藏', exact: true }).click();
+  await expect(page.locator('.card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^收藏/ }).first()).toContainText('0');
   await page.getByRole('button', { name: '清除筛选', exact: true }).click();
   await page.getByRole('button', { name: '分类', exact: true }).click();
   await page.getByRole('option', { name: /卡片/ }).click();
@@ -290,10 +293,10 @@ test('transfer ZIP, duplicate strategies, folder export and settings library pic
   await target.press('Enter');
   await picker.getByRole('button', { name: '使用这个文件夹', exact: true }).click();
   await page.getByRole('button', { name: '导入 1 个组件', exact: true }).click();
+  await expect(page.locator('.workspace-head code')).toHaveText(`${DEMO_ROOT}\\Restored`);
   await expect(page.getByText('导入完成', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '继续导入', exact: true }).click();
   await page.getByRole('button', { name: '选择文件夹', exact: true }).click();
-  await expect(page.locator('.workspace-head code')).toHaveText(`${DEMO_ROOT}\\Restored`);
   picker = page.getByRole('dialog');
   await picker.getByRole('textbox', { name: '文件夹路径，可以直接粘贴后回车', exact: true }).fill(`${DEMO_ROOT}\\Import`);
   await picker.getByRole('textbox', { name: '文件夹路径，可以直接粘贴后回车', exact: true }).press('Enter');
