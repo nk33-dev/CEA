@@ -38,7 +38,16 @@ for (const width of [1440, 390]) {
     await expect(page.getByText(title, { exact: true })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`trash-${width}.png`) });
-    await page.getByRole('button', { name: `恢复「${title}」`, exact: true }).click();
+    const restore = page.getByRole('button', { name: `恢复「${title}」`, exact: true });
+    if (width === 1440) {
+      await page.route(`${base}/api/assets/batch`, route => route.fulfill({
+        status: 500, json: { error: '恢复失败，请再试一次' },
+      }), { times: 1 });
+      await restore.click();
+      await expect(page.getByRole('alert')).toContainText('恢复失败，请再试一次');
+      await expect(page.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
+    }
+    await restore.click();
     await expect(page.getByText('回收站为空', { exact: true })).toBeVisible();
     expect(fs.existsSync(source)).toBe(true);
     await page.getByRole('link', { name: '返回浏览', exact: true }).click();

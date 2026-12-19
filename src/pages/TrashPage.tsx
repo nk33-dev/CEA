@@ -23,7 +23,8 @@ export function TrashPage() {
   const [query, setQuery] = useState(q);
   const [data, setData] = useState<AssetPage | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -37,7 +38,7 @@ export function TrashPage() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setError('');
+    setListError('');
     const request = new URLSearchParams(key);
     request.set('trash', '1');
     api.assetPage(request, controller.signal).then(result => {
@@ -48,12 +49,12 @@ export function TrashPage() {
         next.set('page', String(last));
         setParams(next, { replace: true });
       } else setData(result);
-    }).catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); })
+    }).catch(e => { if (!controller.signal.aborted) setListError(errorMessage(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [key, revision, info?.libraryId, retry, setParams]);
-  useEffect(() => { setData(null); setSelected(new Set()); }, [info?.libraryId]);
-  useEffect(() => setSelected(new Set()), [key]);
+  useEffect(() => { setData(null); setDeleting([]); }, [info?.libraryId]);
+  useEffect(() => { setSelected(new Set()); setActionError(''); }, [key, info?.libraryId]);
   const items = data?.items ?? [];
   const allSelected = !!items.length && items.every(a => selected.has(a.id));
   const toggle = (id: string) => setSelected(previous => {
@@ -61,17 +62,21 @@ export function TrashPage() {
     next.has(id) ? next.delete(id) : next.add(id);
     return next;
   });
+  const confirmPurge = (ids: string[]) => {
+    setActionError('');
+    setDeleting(ids);
+  };
   const run = async (ids: string[], action: 'restore' | 'purge') => {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api.manageAssets(ids, action);
       setSelected(new Set());
       setDeleting([]);
       await refresh();
       notify(action === 'restore' ? uiText("已恢复 {{value0}} 个组件", { value0: ids.length }) : uiText("已永久删除 {{value0}} 个组件", { value0: ids.length }));
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) { setActionError(errorMessage(e)); }
     finally { setBusy(false); }
   };
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }), [locale]);
@@ -91,9 +96,10 @@ export function TrashPage() {
       <label className="search"><Search size={16} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={uiText("搜索回收站")} placeholder={uiText("搜索回收站")} /></label>
       <span className="trash-selection">{uiText("已选 {{value0}} 项", { value0: selected.size })}</span>
       <button className="btn btn-quiet" disabled={!selected.size || busy} onClick={() => void run([...selected], 'restore')}><RotateCcw size={15} />{uiText("恢复")}</button>
-      <button className="icon-btn icon-btn-danger" disabled={!selected.size || busy} title={uiText("永久删除所选")} aria-label={uiText("永久删除所选")} onClick={() => setDeleting([...selected])}><Trash2 size={16} /></button>
+      <button className="icon-btn icon-btn-danger" disabled={!selected.size || busy} title={uiText("永久删除所选")} aria-label={uiText("永久删除所选")} onClick={() => confirmPurge([...selected])}><Trash2 size={16} /></button>
     </div>
-    {error && !deleting.length && <div className="workspace-feedback" role="alert"><span>{error}</span><button className="btn btn-sm" onClick={() => setRetry(n => n + 1)}>{uiText("重试")}</button></div>}
+    {listError && <div className="workspace-feedback" role="alert"><span>{listError}</span><button className="btn btn-sm" onClick={() => setRetry(n => n + 1)}>{uiText("重试")}</button></div>}
+    {actionError && !deleting.length && <p className="form-error" role="alert">{actionError}</p>}
     <section className="trash-list" aria-label={uiText("已删除组件")} aria-busy={loading}>
       <div className="trash-columns">
         <input type="checkbox" aria-label={uiText("选择本页")} checked={allSelected} disabled={!items.length || busy} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map(a => a.id)))} />
@@ -106,15 +112,15 @@ export function TrashPage() {
         </div>
         <time dateTime={asset.deletedAt}>{asset.deletedAt ? dateFormat.format(new Date(asset.deletedAt)) : ''}</time>
         <div className="trash-actions"><button className="icon-btn" disabled={busy} aria-label={uiText("恢复「{{value0}}」", { value0: localizedTitle(asset, locale) })} title={uiText("恢复")} onClick={() => void run([asset.id], 'restore')}><RotateCcw size={16} /></button>
-          <button className="icon-btn icon-btn-danger" disabled={busy} aria-label={uiText("永久删除「{{value0}}」", { value0: localizedTitle(asset, locale) })} title={uiText("永久删除")} onClick={() => setDeleting([asset.id])}><Trash2 size={16} /></button></div>
+          <button className="icon-btn icon-btn-danger" disabled={busy} aria-label={uiText("永久删除「{{value0}}」", { value0: localizedTitle(asset, locale) })} title={uiText("永久删除")} onClick={() => confirmPurge([asset.id])}><Trash2 size={16} /></button></div>
       </div>)}
-      {!items.length && !error && <div className="empty"><p className="empty-title">{loading ? uiText("正在加载…") : q ? uiText("没有匹配的组件") : uiText("回收站为空")}</p>{q && <button className="btn btn-quiet" onClick={() => setParams({})}>{uiText("清空搜索")}</button>}</div>}
+      {!items.length && !listError && <div className="empty"><p className="empty-title">{loading ? uiText("正在加载…") : q ? uiText("没有匹配的组件") : uiText("回收站为空")}</p>{q && <button className="btn btn-quiet" onClick={() => setParams({})}>{uiText("清空搜索")}</button>}</div>}
     </section>
     <Pagination page={page} pages={pages} loading={loading} onChange={changePage} />
-    <Dialog open={!!deleting.length} onClose={() => setDeleting([])} locked={busy} title={uiText("永久删除 {{value0}} 个组件？", { value0: deleting.length })}
+    <Dialog open={!!deleting.length} onClose={() => { setDeleting([]); setActionError(''); }} locked={busy} title={uiText("永久删除 {{value0}} 个组件？", { value0: deleting.length })}
       footer={<><button className="btn btn-quiet" data-close-dialog disabled={busy}>{uiText("取消")}</button><button className="btn btn-danger" disabled={busy} onClick={() => void run(deleting, 'purge')}>{busy ? uiText("正在删除…") : uiText("永久删除")}</button></>}>
       <p>{uiText("代码、资源和截图将从磁盘删除，无法恢复。")}</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {actionError && <p className="form-error" role="alert">{actionError}</p>}
     </Dialog>
   </div>;
 }
